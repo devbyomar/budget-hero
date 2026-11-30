@@ -16,7 +16,7 @@ import type {
   Account,
   IncomeSource,
 } from '../types/models';
-import { buildFingerprint, classifyTransaction } from '../lib/classification';
+import { buildFingerprint, classifyTransaction, inferTypeFromCategory } from '../lib/classification';
 
 export async function addTransaction(input: Omit<Transaction, 'id' | 'createdAt' | 'updatedAt' | 'fingerprint'>): Promise<Transaction> {
   const now = new Date().toISOString();
@@ -124,11 +124,15 @@ export async function correctClassification(
   }
 }
 
-export async function bulkRecategorize(ids: string[], categoryId: string): Promise<void> {
+export async function bulkRecategorize(ids: string[], categoryId: string, categories: import('../types/models').Category[]): Promise<void> {
   const now = new Date().toISOString();
+  const category = categories.find((c) => c.id === categoryId);
   await db.transaction('rw', db.transactions, async () => {
     for (const id of ids) {
-      await db.transactions.update(id, { categoryId, manuallyClassified: true, reviewStatus: 'confirmed', updatedAt: now });
+      const tx = await db.transactions.get(id);
+      if (!tx) continue;
+      const type = inferTypeFromCategory(category, tx.amountCents);
+      await db.transactions.update(id, { categoryId, type, manuallyClassified: true, reviewStatus: 'confirmed', updatedAt: now });
     }
   });
 }

@@ -15,7 +15,7 @@ export function AnalyticsPage() {
     return d.toISOString().slice(0, 7);
   });
 
-  const expenses = transactions.filter((t) => t.type === 'expense');
+  const expenses = transactions.filter((t) => t.type === 'expense' || (t.type === 'unclassified' && t.amountCents < 0));
 
   const byMerchant = useMemo(() => {
     const map = new Map<string, number>();

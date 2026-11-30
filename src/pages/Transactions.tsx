@@ -11,7 +11,8 @@ import {
   splitTransaction,
   correctClassification,
 } from '../data/actions';
-import type { Transaction } from '../types/models';
+import { inferTypeFromCategory } from '../lib/classification';
+import type { Transaction, Category as CategoryModel } from '../types/models';
 
 type SortKey = 'date' | 'amountCents' | 'merchant';
 
@@ -96,7 +97,7 @@ export function TransactionsPage() {
 
   const handleBulkRecategorize = async (categoryId: string) => {
     if (!categoryId) return;
-    await bulkRecategorize(Array.from(selected), categoryId);
+    await bulkRecategorize(Array.from(selected), categoryId, categories);
     setSelected(new Set());
   };
 
@@ -271,7 +272,7 @@ function TransactionRow({
   tx: Transaction;
   categoryName: string;
   accountName: string;
-  leafCategories: { id: string; name: string }[];
+  leafCategories: CategoryModel[];
   selected: boolean;
   onToggleSelect: () => void;
   editing: boolean;
@@ -291,9 +292,11 @@ function TransactionRow({
       onStopEdit();
       return;
     }
+    const chosenCategory = leafCategories.find((c) => c.id === draftCategory);
+    const inferredType = inferTypeFromCategory(chosenCategory, tx.amountCents);
     await correctClassification(
       tx.id,
-      { categoryId: draftCategory || null, type: tx.type, essential: tx.essential, fixed: tx.fixed, owner: tx.owner },
+      { categoryId: draftCategory || null, type: inferredType, essential: tx.essential, fixed: tx.fixed, owner: tx.owner },
       false
     );
     setOfferRule(true);
@@ -301,9 +304,11 @@ function TransactionRow({
 
   const confirmCreateRule = async (create: boolean) => {
     if (create) {
+      const chosenCategory = leafCategories.find((c) => c.id === draftCategory);
+      const inferredType = inferTypeFromCategory(chosenCategory, tx.amountCents);
       await correctClassification(
         tx.id,
-        { categoryId: draftCategory || null, type: tx.type, essential: tx.essential, fixed: tx.fixed, owner: tx.owner },
+        { categoryId: draftCategory || null, type: inferredType, essential: tx.essential, fixed: tx.fixed, owner: tx.owner },
         true
       );
     }

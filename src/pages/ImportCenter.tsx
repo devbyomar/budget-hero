@@ -3,7 +3,7 @@ import { UploadCloud, AlertTriangle, CheckCircle2, RotateCcw } from 'lucide-reac
 import { Card, CardHeader } from '../components/Card';
 import { useAccounts, useCategories, useRules, useAllTransactions, useImportBatches } from '../hooks/useLiveData';
 import { parseCsvFile, parseSpreadsheetFile, parsePastedText, rowsToParsedTransactions, UNSUPPORTED_FORMATS_MESSAGE, type ParsedImportRow } from '../lib/importParser';
-import { classifyTransaction, findDuplicates } from '../lib/classification';
+import { classifyTransaction, findDuplicates, inferTypeFromCategory } from '../lib/classification';
 import { commitImport, reverseImportBatch } from '../data/actions';
 import { formatCurrency } from '../lib/money';
 import { ConfirmDialog } from '../components/ConfirmDialog';
@@ -103,7 +103,15 @@ export function ImportCenterPage() {
   const duplicateCount = rows.filter((r) => r.duplicateStatus !== 'none').length;
 
   const toggleInclude = (idx: number) => setRows((prev) => prev.map((r, i) => (i === idx ? { ...r, include: !r.include } : r)));
-  const updateCategory = (idx: number, categoryId: string) => setRows((prev) => prev.map((r, i) => (i === idx ? { ...r, categoryId: categoryId || null } : r)));
+  const updateCategory = (idx: number, categoryId: string) =>
+    setRows((prev) =>
+      prev.map((r, i) => {
+        if (i !== idx) return r;
+        const category = categoryId ? catById.get(categoryId) : undefined;
+        const inferredType = category && r.amountCents != null ? inferTypeFromCategory(category, r.amountCents) : r.type;
+        return { ...r, categoryId: categoryId || null, type: inferredType };
+      })
+    );
 
   const handleCommit = async () => {
     const toCommit = rows.filter((r) => r.include && r.date && r.amountCents != null && r.errors.length === 0);
