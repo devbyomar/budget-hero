@@ -2,7 +2,35 @@
  * Transaction normalization, fingerprinting (for duplicate detection),
  * and rule-based classification.
  */
-import type { CategorizationRule, Transaction, TransactionType, OwnerContext } from '../types/models';
+import type { CategorizationRule, Transaction, TransactionType, OwnerContext, Category } from '../types/models';
+
+/**
+ * Infer the correct TransactionType when a user manually assigns/changes a
+ * category (Import Center review grid, Transactions page edit, bulk
+ * recategorize). Without this, a transaction could end up with a category
+ * like "Employment Income" while its underlying `type` stays `unclassified`,
+ * silently excluding it from income/expense totals elsewhere in the app.
+ */
+export function inferTypeFromCategory(category: Category | undefined | null, amountCents: number): TransactionType {
+  if (!category) return amountCents >= 0 ? 'unclassified' : 'unclassified';
+  const name = category.name.toLowerCase();
+  if (category.group === 'income') {
+    if (name.includes('employment')) return 'employment_income';
+    if (name.includes('rental')) return 'rental_income';
+    if (name.includes('interest')) return 'interest_income';
+    return 'other_income';
+  }
+  if (category.group === 'savings_investments') {
+    if (name.includes('tfsa') || name.includes('rrsp') || name.includes('invest')) return 'investment_contribution';
+    return 'savings_contribution';
+  }
+  if (category.group === 'financial_obligations' && (name.includes('loan') || name.includes('debt') || name.includes('credit card payment'))) {
+    return 'debt_payment';
+  }
+  // Everything else: an expense-type category with a positive amount is most
+  // likely a refund; negative is a normal expense.
+  return amountCents < 0 ? 'expense' : 'refund';
+}
 
 /** Normalize a raw statement description into a cleaner merchant name. */
 export function normalizeMerchant(raw: string): string {

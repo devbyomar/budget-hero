@@ -15,6 +15,7 @@ import { computeCategoryActuals, totalPlanned } from '../lib/budgetEngine';
 import { computeSavingsRate } from '../lib/wealthEngine';
 import { generateInsights } from '../lib/insightsEngine';
 import { useNavigate } from 'react-router-dom';
+import type { Transaction } from '../types/models';
 
 const COLORS = ['#2563EB', '#059669', '#D97706', '#DC2626', '#7C3AED', '#0891B2', '#DB2777', '#65A30D'];
 
@@ -32,14 +33,20 @@ export function Overview() {
 
   const catById = useMemo(() => new Map(categories.map((c) => [c.id, c])), [categories]);
 
-  const income = sumCents(
-    txs.filter((t) => ['employment_income', 'rental_income', 'other_income', 'interest_income'].includes(t.type)).map((t) => t.amountCents)
-  );
-  const prevIncome = sumCents(
-    prevTxs.filter((t) => ['employment_income', 'rental_income', 'other_income', 'interest_income'].includes(t.type)).map((t) => t.amountCents)
-  );
-  const expenses = sumCents(txs.filter((t) => t.type === 'expense').map((t) => Math.abs(t.amountCents)));
-  const prevExpenses = sumCents(prevTxs.filter((t) => t.type === 'expense').map((t) => Math.abs(t.amountCents)));
+  // Treat unclassified transactions as real money movement based on sign —
+  // they haven't been assigned a category yet, but they still happened.
+  // Only internal transfers / investment / savings / debt-payment types are
+  // deliberately excluded from income & expense totals to avoid double-counting.
+  const isIncomeLike = (t: Transaction) =>
+    ['employment_income', 'rental_income', 'other_income', 'interest_income'].includes(t.type) ||
+    (t.type === 'unclassified' && t.amountCents > 0);
+  const isExpenseLike = (t: Transaction) =>
+    t.type === 'expense' || (t.type === 'unclassified' && t.amountCents < 0);
+
+  const income = sumCents(txs.filter(isIncomeLike).map((t) => t.amountCents));
+  const prevIncome = sumCents(prevTxs.filter(isIncomeLike).map((t) => t.amountCents));
+  const expenses = sumCents(txs.filter(isExpenseLike).map((t) => Math.abs(t.amountCents)));
+  const prevExpenses = sumCents(prevTxs.filter(isExpenseLike).map((t) => Math.abs(t.amountCents)));
   const netCashFlow = income - expenses;
   const prevNetCashFlow = prevIncome - prevExpenses;
 
@@ -53,9 +60,19 @@ export function Overview() {
 
   const upcomingObligations = 0; // populated accurately on Bills page; placeholder avoided by labeling below
 
+  const needsReviewCount = txs.filter((t) => t.type === 'unclassified' || !t.categoryId).length;
+
   const actuals = computeCategoryActuals(txs, prevTxs);
-  const categoryBreakdown = Array.from(actuals.entries())
-    .map(([categoryId, data]) => ({ name: catById.get(categoryId)?.name ?? 'Uncategorized', value: data.actualCents / 100 }))
+  const uncategorizedExpenseCents = sumCents(
+    txs.filter((t) => isExpenseLike(t) && !t.categoryId).map((t) => Math.abs(t.amountCents))
+  );
+  const categoryBreakdown = [
+    ...Array.from(actuals.entries()).map(([categoryId, data]) => ({
+      name: catById.get(categoryId)?.name ?? 'Uncategorized',
+      value: data.actualCents / 100,
+    })),
+    ...(uncategorizedExpenseCents > 0 ? [{ name: 'Uncategorized', value: uncategorizedExpenseCents / 100 }] : []),
+  ]
     .filter((d) => d.value > 0)
     .sort((a, b) => b.value - a.value);
 
@@ -99,6 +116,16 @@ export function Overview() {
           <p className="text-sm text-slate-700 dark:text-slate-300">
             No transactions yet for this period. <button className="text-blue-600 dark:text-blue-400 font-medium underline" onClick={() => navigate('/import')}>Import a statement</button> or{' '}
             <button className="text-blue-600 dark:text-blue-400 font-medium underline" onClick={() => navigate('/transactions')}>add a transaction manually</button> to see real metrics here. Nothing shown is fabricated.
+          </p>
+        </Card>
+      )}
+
+      {hasAnyData && needsReviewCount > 0 && (
+        <Card className="p-4 bg-amber-50 dark:bg-amber-500/10 border-amber-200 dark:border-amber-900">
+          <p className="text-sm text-amber-800 dark:text-amber-300">
+            <strong>{needsReviewCount}</strong> transaction{needsReviewCount > 1 ? 's' : ''} this month {needsReviewCount > 1 ? 'are' : 'is'} uncategorized.
+            They're still counted in totals below based on amount direction, but assigning categories improves budget tracking and insights.{' '}
+            <button className="text-amber-900 dark:text-amber-200 font-medium underline" onClick={() => navigate('/transactions')}>Review now</button>.
           </p>
         </Card>
       )}
